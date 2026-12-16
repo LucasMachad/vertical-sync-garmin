@@ -30,6 +30,7 @@ All analysis commands support `--json` for structured AI-readable output.
 | `vs course <file.gpx> [--json]` | Terrain profile of a race route from a GPX track: distance, D+/D−, per-km profile, major climb/descent segments, gradient distribution (planned timestamps ignored — geometry only, for pacing) |
 | `vs week --start X --end Y [--json]` | Weekly analysis with summary + plan comparison |
 | `vs assess [--start X --end Y] [--json]` | Strengths/weaknesses assessment |
+| `vs load [--start X --end Y] [--json]` | Training load (PMC): per-activity TSS (rTSS = moving h × IF² × 100, IF = NGP / config threshold pace; HR-based TSS for non-running or no-GPS activities), daily CTL (42 d) / ATL (7 d) / TSB (form going into the day), weekly roll-up + CTL ramp. Seeded 126 days before `--start` (default: last 6 weeks). `assess_load` flags TSB < −30, ramp > 8 pts/week, taper window before the `[race]` date |
 | `vs efficiency [--start X --end Y] [--json]` | Efficiency factor (GAP/HR) trend over easy footing runs (quality sessions excluded by measured Z4-Z5 intensity) |
 | `vs cycle --start X [--end Y] [--json]` | Training-cycle tracking per ISO week (running only): volume, time in Z1-2 / Z3 / Z4-5, quality rep time bucketed by VDOT pace (M/T/I/R), longest run, easy-footing EF. Plus one row per quality session (rep pace, HR, rep EF, target compliance, HR recovery) — compare like-for-like only (short reps read a high rep EF from HR lag). `assess_cycle` flags grey-zone weeks, 80/20 share, weeks without a ≥ 1h30 run, EF trend |
 | `vs session <date> [--json]` | Quality-session execution for a Garmin structured workout (1 lap = 1 step; active laps = reps, sets by workout step). Per rep: pace, GAP (lap barometric net grade, used on hilly reps), HR, end-of-rep HR, compliance with the step's pace/HR target or nearest VDOT pace when open. Per set: pace CV, fade, end-HR drift. HR drop over 60 s on recoveries ≥ 90 s. Plus `assess_session` observations |
@@ -51,6 +52,7 @@ src/vertical_sync/
 ├── vdot.py         # Daniels VDOT: race predictions + training pace zones
 ├── session.py      # Quality-session analysis: reps, targets, execution KPIs
 ├── cycle.py        # Training-cycle tracking: weekly intensity, quality volume, progression
+├── load.py         # Training load: daily TSS → CTL / ATL / TSB (PMC)
 ├── analysis.py     # Strengths/weaknesses assessment (activity + week level)
 └── cli.py          # Click CLI commands + output formatting
 ```
@@ -59,8 +61,10 @@ src/vertical_sync/
   `config/athlete.toml` (falls back to `athlete.example.toml` on a fresh clone),
   and the weekly plan targets from `coach/plan/*.md` TOML frontmatter. No
   hardcoded personal data.
-- **fit_parser.py**: `parse_fit()`, `analyze_activity()`, `compute_week_summary()`, `find_fit_files()`
-- **analysis.py**: `assess_activity()`, `assess_week()`, `assess_session()` and `assess_cycle()` return typed observations (strength/weakness/info)
+- **fit_parser.py**: `parse_fit()`, `analyze_activity()`, `compute_week_summary()`, `find_fit_files()`.
+  Per activity: GAP, EF, HR-only cardiac drift, **aerobic decoupling Pa:HR**
+  (NGP/HR first vs second half, first 10 min excluded, ≥ 30 min left), NGP, IF and TSS.
+- **analysis.py**: `assess_activity()`, `assess_week()`, `assess_session()`, `assess_cycle()` and `assess_load()` return typed observations (strength/weakness/info)
 - **cli.py**: Click commands, human + JSON output modes
 
 ## Coach memory & skills
@@ -103,6 +107,10 @@ Key libraries:
 - **renpho-api** (Python) - unofficial Renpho smart-scale cloud API wrapper (weight + body composition; creds in `.env`, powers `vs weight`)
 - **fitdecode** - .FIT file parsing
 - **click** - CLI framework
+
+## Tests
+
+`uv run pytest` — synthetic activities only (no FIT file is committed).
 
 ## Stack
 

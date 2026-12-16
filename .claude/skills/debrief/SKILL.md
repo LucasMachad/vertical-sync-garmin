@@ -22,6 +22,12 @@ Read `docs/coach-memory.md` if you need the full schema.
      summary **and** the comparison to the plan week's targets.
    - Strengths/weaknesses flags: `vs assess --json`. Treat `analysis.py`
      observations (strength/weakness/info) as **inputs to interpret**, not verdicts.
+   - Training load: `vs load --json` (rTSS per activity → CTL / ATL / TSB, CTL
+     ramp). Read TSB with the recovery markers, not alone: rTSS rests on
+     `threshold_pace_s_per_km`, so a stale threshold skews every number.
+   - Long runs: `aerobic_decoupling_pct` in `vs analyze` (Pa:HR, GAP-normalised)
+     is the aerobic-endurance signal on steady runs ≥ 1 h — < 5 % is solid;
+     it complements the HR-only `cardiac_drift_pct`.
    - Recovery: `vs recovery --json` (resting HR daily + overnight HRV). Pulls
      live from Garmin — RHR every day, HRV only on nights the watch was worn.
    - Weight: `vs weight --weekly --json` (weight + body composition from Renpho,

@@ -6,7 +6,7 @@ import fitdecode
 import numpy as np
 import pandas as pd
 
-from .config import FIT_DIR, HR_ZONES
+from .config import FIT_DIR, HR_REST, HR_THRESHOLD, HR_ZONES, THRESHOLD_PACE_S_PER_KM
 
 
 # ---------------------------------------------------------------------------
@@ -289,6 +289,138 @@ def enrich_records(records_df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
+
+# ---------------------------------------------------------------------------
+# Normalized Graded Pace, aerobic decoupling (Pa:HR) and training stress
+# ---------------------------------------------------------------------------
+
+MOVING_SPEED_MS = 0.3      # below this a record is standing still (not counted)
+MAX_RECORD_DT_S = 10.0     # cap one record's weight (a timer pause leaves a gap)
+NGP_WINDOW = "30s"         # rolling window of the normalized-pace algorithm
+DECOUPLING_WARMUP_S = 600  # warm-up excluded from the Pa:HR halves
+DECOUPLING_MIN_S = 1800    # moving time needed after the warm-up to split halves
+
+
+def _moving_records(enriched_df: pd.DataFrame) -> pd.DataFrame:
+    """Moving records with a per-record time weight ``w`` (seconds).
+
+    Requires the columns added by :func:`enrich_records`. Standing-still
+    records are dropped; a record's weight is its time delta capped at
+    MAX_RECORD_DT_S so a paused timer doesn't count as running time.
+    """
+    if not {"gap_speed", "timestamp_dt", "dt"}.issubset(enriched_df.columns):
+        return pd.DataFrame()
+    df = enriched_df[enriched_df["enhanced_speed"] > MOVING_SPEED_MS].copy()
+    if df.empty:
+        return df
+    df["w"] = df["dt"].clip(lower=0, upper=MAX_RECORD_DT_S)
+    df["elapsed_s"] = df["w"].cumsum()
+    return df
+
+
+def _normalized_speed(df: pd.DataFrame) -> float | None:
+    """Normalized grade-adjusted speed (m/s) of moving records.
+
+    TrainingPeaks-style NGP: 30 s rolling mean of the GAP speed, raised to the
+    4th power, time-weighted mean, 4th root. The 4th power weights surges and
+    hard climbs more than their raw duration, like Normalized Power on a bike.
+    """
+    if df.empty or df["w"].sum() <= 0:
+        return None
+    rolled = (df.set_index("timestamp_dt")["gap_speed"]
+              .rolling(NGP_WINDOW, min_periods=1).mean().to_numpy())
+    w = df["w"].to_numpy()
+    return float((np.sum(rolled ** 4 * w) / np.sum(w)) ** 0.25)
+
+
+def compute_normalized_graded_speed(enriched_df: pd.DataFrame) -> tuple[float | None, float]:
+    """Return ``(NGP speed in m/s, moving time in s)`` for a run."""
+    df = _moving_records(enriched_df)
+    if df.empty:
+        return None, 0.0
+    return _normalized_speed(df), float(df["w"].sum())
+
+
+def compute_aerobic_decoupling(enriched_df: pd.DataFrame) -> dict | None:
+    """Aerobic decoupling Pa:HR (TrainingPeaks / Friel).
+
+    After dropping the first DECOUPLING_WARMUP_S of moving time, the run is
+    split into two halves of equal moving time. For each half,
+    ratio = normalized graded speed / mean HR; then
+    ``decoupling % = (ratio_1 - ratio_2) / ratio_1 * 100``.
+    Positive = the second half costs more heartbeats for the same graded pace.
+    Unlike the HR-only cardiac drift, a slower second half doesn't hide the
+    drift, and GAP neutralises the terrain. Only meaningful on a steady
+    aerobic effort; the interpretation is left to the assessment / LLM.
+    """
+    df = _moving_records(enriched_df)
+    if df.empty or "heart_rate" not in df.columns:
+        return None
+    df = df[df["heart_rate"].notna() & (df["heart_rate"] > 0)]
+    df = df[df["elapsed_s"] > DECOUPLING_WARMUP_S]
+    if df.empty:
+        return None
+    span = float(df["w"].sum())
+    if span < DECOUPLING_MIN_S:
+        return None
+    split = df["elapsed_s"].iloc[0] + span / 2
+    halves = []
+    for part in (df[df["elapsed_s"] <= split], df[df["elapsed_s"] > split]):
+        ngs = _normalized_speed(part)
+        hr = float(np.average(part["heart_rate"], weights=part["w"])) if part["w"].sum() > 0 else 0
+        if not ngs or not hr:
+            return None
+        halves.append({"ngp": format_pace(ngs), "ngp_speed_ms": round(ngs, 3),
+                       "avg_hr": round(hr), "ratio": ngs / hr})
+    r1, r2 = halves[0]["ratio"], halves[1]["ratio"]
+    for h in halves:
+        h["ratio"] = round(h["ratio"] * 60, 3)  # m per beat, like the EF
+    return {
+        "pct": round((r1 - r2) / r1 * 100, 1),
+        "warmup_excluded_s": DECOUPLING_WARMUP_S,
+        "analyzed_s": round(span),
+        "first_half": halves[0],
+        "second_half": halves[1],
+    }
+
+
+def compute_running_tss(ngp_speed: float | None, moving_s: float) -> tuple[float | None, float | None]:
+    """rTSS from NGP and the threshold pace in config (``threshold_pace_s_per_km``).
+
+    ``IF = NGP / threshold speed``; ``rTSS = hours * IF^2 * 100``
+    (1 h at threshold = 100). Returns ``(rTSS, IF)``.
+    """
+    if not ngp_speed or not THRESHOLD_PACE_S_PER_KM or moving_s <= 0:
+        return None, None
+    intensity = ngp_speed / (1000 / THRESHOLD_PACE_S_PER_KM)
+    return round(moving_s / 3600 * intensity ** 2 * 100, 1), round(intensity, 3)
+
+
+def compute_hr_tss(records_df: pd.DataFrame) -> tuple[float | None, float | None]:
+    """HR-based TSS, fallback for activities without a valid graded pace
+    (cycling, treadmill without speed, ski...).
+
+    Per record, ``IF_hr = (HR - rest) / (threshold HR - rest)`` (heart-rate
+    reserve fraction: 0 at rest, 1 at threshold); TSS = sum of IF_hr^2 * dt /
+    3600 * 100, so 1 h at threshold HR = 100 like rTSS. An approximation of
+    TrainingPeaks' zone-table hrTSS. Returns ``(hrTSS, IF)``.
+    """
+    if not HR_THRESHOLD or not HR_REST or HR_THRESHOLD <= HR_REST:
+        return None, None
+    if not {"heart_rate", "timestamp"}.issubset(records_df.columns):
+        return None, None
+    df = records_df[["timestamp", "heart_rate"]].dropna()
+    if len(df) < 60:
+        return None, None
+    w = pd.to_datetime(df["timestamp"]).diff().dt.total_seconds().fillna(0).clip(0, MAX_RECORD_DT_S)
+    frac = ((df["heart_rate"] - HR_REST) / (HR_THRESHOLD - HR_REST)).clip(lower=0)
+    total = float(w.sum())
+    if total <= 0:
+        return None, None
+    mean_sq = float((frac ** 2 * w).sum() / total)
+    return round(total / 3600 * mean_sq * 100, 1), round(mean_sq ** 0.5, 3)
+
+
 GRADIENT_BINS = [
     (-0.50, -0.20, "< -20%"),
     (-0.20, -0.10, "-20% a -10%"),
@@ -388,6 +520,21 @@ def analyze_activity(fit_data: dict, filename: str) -> dict | None:
         if len(valid_gap) > 0:
             avg_gap_speed = float(valid_gap.mean())
 
+    # Normalized graded pace, aerobic decoupling Pa:HR and training stress.
+    # Running: rTSS from NGP vs the (running) threshold pace. Anything else
+    # (bike, hike, a run without GPS speed): HR-based TSS, so the PMC still
+    # sees the load.
+    ngp_speed, moving_s = (None, 0.0)
+    decoupling = None
+    if sport == "running" and "gap_speed" in enriched.columns:
+        ngp_speed, moving_s = compute_normalized_graded_speed(enriched)
+        decoupling = compute_aerobic_decoupling(enriched)
+    tss, intensity_factor = compute_running_tss(ngp_speed, moving_s)
+    tss_method = "rTSS" if tss is not None else None
+    if tss is None:
+        tss, intensity_factor = compute_hr_tss(records_df)
+        tss_method = "hrTSS" if tss is not None else None
+
     # Uphill time and ascent rate
     uphill_time_s = compute_uphill_time(records_df)
     ascent_rate = round(total_ascent / uphill_time_s * 3600) if uphill_time_s and total_ascent > 0 else 0
@@ -444,12 +591,18 @@ def analyze_activity(fit_data: dict, filename: str) -> dict | None:
         "avg_gap": format_pace(avg_gap_speed) if avg_gap_speed else "N/A",
         "avg_gap_speed_ms": round(avg_gap_speed, 2) if avg_gap_speed else None,
         "efficiency_factor": efficiency_factor,
+        "ngp": format_pace(ngp_speed) if ngp_speed else "N/A",
+        "intensity_factor": intensity_factor,
+        "tss": tss,
+        "tss_method": tss_method,
         "avg_hr": avg_hr,
         "max_hr": max_hr,
         "avg_cadence": avg_cadence,
         "elevation": elevation,
         "hr_zones": hr_zones,
         "cardiac_drift_pct": cardiac_drift,
+        "aerobic_decoupling_pct": decoupling["pct"] if decoupling else None,
+        "aerobic_decoupling": decoupling,
         "ascent_rate_m_h": ascent_rate,
         "vertical_ratio_m_km": vertical_ratio,
         "km_effort": km_effort,
@@ -477,4 +630,6 @@ def compute_week_summary(activities: list[dict]) -> dict:
         "avg_hr": round(avg_hr),
         "vertical_ratio": round(total_dplus / total_km) if total_km > 0 else 0,
         "km_effort": round(total_km + total_dplus / 100, 1),
+        "total_tss": round(sum(a.get("tss") or 0 for a in activities)),
+        "unscored": sum(1 for a in activities if a.get("tss") is None),
     }

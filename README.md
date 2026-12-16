@@ -50,6 +50,7 @@ All analysis commands support `--json` for structured, AI-readable output.
 | `vs profile <date> [--json]` | Pace + HR profile by gradient bucket |
 | `vs week --start X --end Y [--json]` | Weekly summary + comparison to the plan |
 | `vs assess [--start X --end Y] [--json]` | Strengths / weaknesses assessment |
+| `vs load [--start X --end Y] [--json]` | Training load: rTSS per run (HR-based TSS otherwise) and the CTL / ATL / TSB curve (fitness / fatigue / form), weekly ramp, taper check before the race |
 | `vs efficiency [--start X --end Y] [--json]` | Efficiency factor (GAP/HR) trend over easy footing runs |
 | `vs cycle --start X [--end Y] [--json]` | Training-cycle tracking per week: volume, Z1-2/Z3/Z4-5 split, quality rep time by VDOT pace, long run, easy EF — plus a quality-session progression table |
 | `vs session <date> [--json]` | Quality-session execution (Garmin structured workout): reps vs target pace, regularity, fade, HR cost, HR recovery |

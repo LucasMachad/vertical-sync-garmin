@@ -6,12 +6,13 @@ Metriques identifiees pour enrichir l'analyse trail running, classees par priori
 
 - **Grade-Adjusted Pace (GAP)** — Allure equivalente plat via polynome de Minetti
 - **Profil de performance par gradient** — Allure + FC par tranche de pente (-20% a +20%)
+- **Efficiency Factor (EF)** — GAP moyen / FC moyenne, tendance sur footings (`vs efficiency`, `vs cycle`)
+- **Decoupling aerobie (Pa:HR)** — `aerobic_decoupling_pct` dans `vs analyze` : ratio allure graduee normalisee (NGP) / FC, 1re vs 2e moitie (temps en mouvement), 10 premieres min exclues, >= 30 min restantes. `(r1 - r2) / r1 * 100`. Lu seulement sur sortie >= 1h non qualitative (< 5% = solide)
+- **Training Stress Score (rTSS) + PMC** — `tss` / `intensity_factor` / `ngp` par activite (IF = NGP / allure seuil config, `rTSS = h * IF^2 * 100` ; hrTSS par reserve cardiaque pour velo/rando/sans GPS) ; `vs load` : CTL 42 j / ATL 7 j / TSB, rampe hebdo, fenetre d'affutage
 
 ## Top priorite
 
-- **Decoupling aerobie ameliore (Pa:HR)** — Ratio pace_normalisee/FC par moitie. Cible < 5% pour readiness ultra. Formule TrainingPeaks : `(first_half_ratio - second_half_ratio) / first_half_ratio * 100` ou ratio = normalized_pace / avg_hr
-- **Training Stress Score (rTSS)** — Score unique combinant duree + intensite. `rTSS = (duree_s * IF^2 * 100) / 3600` ou IF = NGP / allure_seuil. Permet PMC (CTL/ATL/TSB) pour piloter charge et taper.
-- **Efficiency Factor (EF)** — GAP normalise / FC moyenne. A suivre dans le temps sur sorties similaires. EF qui monte = progression aerobie.
+_(vide — les trois metriques ci-dessus sont implementees)_
 
 ## Haute valeur
 

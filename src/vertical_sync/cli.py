@@ -28,8 +28,9 @@ from .vdot import (
     vdot_from_threshold_pace,
     vdot_report,
 )
-from .analysis import assess_activity, assess_cycle, assess_session, assess_week
+from .analysis import assess_activity, assess_cycle, assess_load, assess_session, assess_week
 from .cycle import compute_cycle
+from .load import SEED_DAYS, compute_load
 from .session import analyze_session
 
 
@@ -1046,6 +1047,51 @@ def efficiency(start, end, min_km, max_km, as_json):
 
 
 # ---------------------------------------------------------------------------
+# load (PMC: CTL / ATL / TSB from rTSS)
+# ---------------------------------------------------------------------------
+
+@cli.command()
+@click.option("--start", default=None, help="Display start (default: 6 weeks before --end)")
+@click.option("--end", default=None, help="Display end (default: today)")
+@click.option("--json", "as_json", is_flag=True, help="JSON output")
+def load(start, end, as_json):
+    """Training load: daily TSS and the CTL / ATL / TSB curve (PMC).
+
+    Each activity gets a TSS (rTSS for runs from normalized graded pace vs
+    threshold_pace_s_per_km; HR-based TSS for other sports). CTL (fitness,
+    42 d), ATL (fatigue, 7 d) and TSB (form = CTL - ATL going into the day)
+    are seeded from 126 days before --start so CTL has time to settle.
+    """
+    import datetime as _dt
+
+    end_d = parse_date(end) if end else int(_dt.date.today().strftime("%Y%m%d"))
+    end_date = _dt.datetime.strptime(str(end_d), "%Y%m%d").date()
+    start_date = (_dt.datetime.strptime(str(parse_date(start)), "%Y%m%d").date()
+                  if start else end_date - _dt.timedelta(days=41))
+    if start_date > end_date:
+        click.echo("--start is after --end", err=True)
+        sys.exit(1)
+    seed_date = start_date - _dt.timedelta(days=SEED_DAYS)
+
+    files = find_fit_files(int(seed_date.strftime("%Y%m%d")), end_d)
+    if not files:
+        click.echo(f"No FIT files for {seed_date}..{end_date}", err=True)
+        sys.exit(1)
+
+    result = compute_load(files, start_date, end_date, seed_date)
+    result["threshold_pace_s_per_km"] = THRESHOLD_PACE_S_PER_KM
+    assessment = assess_load(result)
+
+    if as_json:
+        click.echo(json.dumps({"load": result, "assessment": assessment}, indent=2, default=str))
+    else:
+        _print_load(result)
+        if assessment:
+            click.echo("")
+            _print_assessment(assessment)
+
+
+# ---------------------------------------------------------------------------
 # plan
 # ---------------------------------------------------------------------------
 
@@ -1369,6 +1415,18 @@ def _print_activity(m: dict):
         click.echo(f"  Altitude:      {m['elevation']['min']}m — {m['elevation']['max']}m")
     if m.get("cardiac_drift_pct") is not None:
         click.echo(f"  Derive card.:  {m['cardiac_drift_pct']:+.1f}%")
+    dec = m.get("aerobic_decoupling")
+    if dec:
+        h1, h2 = dec["first_half"], dec["second_half"]
+        click.echo(
+            f"  Decouplage:    {dec['pct']:+.1f}% Pa:HR "
+            f"({h1['ngp']}/km @ {h1['avg_hr']} -> {h2['ngp']}/km @ {h2['avg_hr']}, "
+            f"hors {dec['warmup_excluded_s'] // 60} min d'echauffement)"
+        )
+    if m.get("tss") is not None:
+        ngp = f", NGP {m['ngp']}/km" if m.get("ngp") not in (None, "N/A") else ""
+        click.echo(f"  Charge:        {m['tss']:.0f} {m['tss_method']} "
+                   f"(IF {m['intensity_factor']:.2f}{ngp})")
     if m.get("hr_zones"):
         click.echo("  Zones FC:")
         for z, info in m["hr_zones"].items():
@@ -1557,6 +1615,36 @@ def _print_cycle(c: dict):
             )
 
 
+def _print_load(r: dict):
+    """Human-readable PMC: weekly roll-up, last 14 days, current state."""
+    cur = r["current"]
+    click.echo(f"\n{'=' * 60}")
+    click.echo(f"  CHARGE D'ENTRAINEMENT (PMC) — {r['period']['start']} -> {r['period']['end']}")
+    click.echo(f"{'=' * 60}")
+    pace = r.get("threshold_pace_s_per_km")
+    if pace:
+        click.echo(f"  rTSS sur allure seuil {int(pace // 60)}:{int(pace % 60):02d}/km "
+                   f"(config) — CTL {r['constants']['ctl_days']} j, ATL {r['constants']['atl_days']} j")
+    else:
+        click.echo("  Pas d'allure seuil en config : TSS des courses calcule sur la FC")
+    click.echo(f"\n  {'Semaine':<11} {'TSS':>5} {'CTL':>6} {'ATL':>6} {'TSB':>6} {'Rampe':>6}")
+    for w in r["weekly"]:
+        ramp = f"{w['ctl_ramp']:+.1f}" if w["ctl_ramp"] is not None else "-"
+        flag = " *" if w["partial"] else ""
+        click.echo(f"  {w['week_start']:<11} {w['tss']:>5} {w['ctl']:>6.1f} {w['atl']:>6.1f} "
+                   f"{w['tsb']:>+6.1f} {ramp:>6}{flag}")
+    if any(w["partial"] for w in r["weekly"]):
+        click.echo("  (* semaine incomplete)")
+
+    click.echo(f"\n  {'Jour':<11} {'TSS':>5} {'CTL':>6} {'ATL':>6} {'TSB':>6}")
+    for d in r["daily"][-14:]:
+        click.echo(f"  {d['date']:<11} {d['tss']:>5.0f} {d['ctl']:>6.1f} {d['atl']:>6.1f} {d['tsb']:>+6.1f}")
+
+    ramp = f", rampe {cur['ctl_ramp_7d']:+.1f}/7 j" if cur["ctl_ramp_7d"] is not None else ""
+    click.echo(f"\n  Au {cur['date']} : CTL {cur['ctl']:.1f}  ATL {cur['atl']:.1f}  "
+               f"TSB demain {cur['tsb_tomorrow']:+.1f}{ramp}")
+
+
 def _print_week_summary(summary: dict, start_date: int):
     """Human-readable weekly summary."""
     plan_w = get_plan_week(start_date)
@@ -1572,6 +1660,9 @@ def _print_week_summary(summary: dict, start_date: int):
     click.echo(f"  FC moyenne:    {summary['avg_hr']} bpm")
     click.echo(f"  Ratio vert.:   {summary['vertical_ratio']} m/km")
     click.echo(f"  Km-effort:     {summary['km_effort']}")
+    if summary.get("total_tss"):
+        extra = f" ({summary['unscored']} non calculee(s))" if summary.get("unscored") else ""
+        click.echo(f"  Charge (TSS):  {summary['total_tss']}{extra}")
 
     if plan_w:
         click.echo(f"\n  vs Plan:")
