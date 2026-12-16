@@ -23,6 +23,9 @@ reads only the numeric targets you set in each week's frontmatter. Read
    athlete's reality: respect injury watch-points, don't stack the two hard
    sessions (hilly + quality) on back-to-back days, place the long run on the
    weekend, ramp load sensibly, end with a taper.
+   - **Load check.** `vs load --json` gives the current CTL / ATL / TSB. Keep the
+     planned CTL ramp around ≤ 5–8 pts/week and aim the taper at a TSB of about
+     +5 to +25 on race day; these are guides, not targets to hit exactly.
    - **Recurring routines.** If `coach/athlete.md` has a "Routines récurrentes"
      section (e.g. a weekly strength/tendon routine), schedule each one in
      *every* week's session table at its stated frequency and placement rules

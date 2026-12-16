@@ -1,6 +1,9 @@
 """Assessment logic: identify strengths and weaknesses from activity data."""
 
-from .config import get_plan_week
+import datetime as dt
+
+from .config import RACE, get_plan_week
+from .fit_parser import is_quality_session
 
 
 def assess_activity(metrics: dict) -> list[dict]:
@@ -75,6 +78,46 @@ def assess_activity(metrics: dict) -> list[dict]:
                 "category": "aerobic_fitness",
                 "detail": f"Derive cardiaque moderee ({drift:+.1f}%)",
                 "implication": "Normal sur effort long, surveiller hydratation et alimentation",
+            })
+
+    # --- Aerobic decoupling Pa:HR (GAP-normalised, warm-up excluded) ---
+    # Only read on a steady aerobic run >= 1 h: on intervals the halves differ
+    # by design, so the number says nothing about aerobic endurance.
+    dec = metrics.get("aerobic_decoupling_pct")
+    if (dec is not None and metrics.get("duration_s", 0) >= 3600
+            and not is_quality_session(metrics)):
+        if dec > 10:
+            obs.append({
+                "type": "weakness",
+                "category": "aerobic_fitness",
+                "detail": f"Decouplage aerobie Pa:HR eleve ({dec:+.1f}%)",
+                "implication": "L'allure normalisee par battement chute en 2e moitie : "
+                               "endurance aerobie limite a cette duree/intensite, ou chaleur, "
+                               "deshydratation, fatigue, alimentation insuffisante",
+            })
+        elif dec >= 5:
+            obs.append({
+                "type": "info",
+                "category": "aerobic_fitness",
+                "detail": f"Decouplage aerobie Pa:HR modere ({dec:+.1f}%)",
+                "implication": "Au-dessus du repere de 5% : base aerobie pas encore "
+                               "consolidee pour cette duree (verifier chaleur/ravito)",
+            })
+        elif dec >= -5:
+            obs.append({
+                "type": "strength",
+                "category": "aerobic_fitness",
+                "detail": f"Decouplage aerobie Pa:HR faible ({dec:+.1f}% < 5%)",
+                "implication": "Allure/FC stable sur la sortie : endurance aerobie solide "
+                               "a cette intensite et cette duree",
+            })
+        else:
+            obs.append({
+                "type": "info",
+                "category": "aerobic_fitness",
+                "detail": f"Decouplage aerobie negatif ({dec:+.1f}%)",
+                "implication": "2e moitie plus efficace que la 1re : echauffement long, "
+                               "effort non stable, vent/terrain mal corrige ou FC optique",
             })
 
     # --- Climbing efficiency (running-specific ascent-rate thresholds) ---
@@ -401,5 +444,109 @@ def assess_cycle(cycle: dict) -> list[dict]:
             "detail": f"EF footings {first:.3f} -> {last:.3f} ({change:+.1f}%)",
             "implication": "Tendance d'economie aerobie (temperature non corrigee — voir vs efficiency)",
         })
+
+    return obs
+
+
+# Load thresholds (TrainingPeaks / Friel conventions; points of CTL or TSB).
+TSB_OVERLOAD = -30        # below: fatigue hard to absorb
+TSB_PRODUCTIVE = -10      # [-30, -10]: productive training range
+RAMP_HIGH = 8             # CTL / week above which injury risk climbs
+RAMP_FAST = 5
+TAPER_DAYS = 21           # race inside this window: read TSB as taper
+RACE_TSB = (5, 25)        # target form on race day
+
+
+def assess_load(load: dict) -> list[dict]:
+    """Assess a PMC (output of load.compute_load). Returns observations."""
+    obs = []
+    cur = load["current"]
+    tsb, ctl = cur["tsb_tomorrow"], cur["ctl"]
+    ramp = cur["ctl_ramp_7d"]
+
+    if not load["seed"]["sufficient"]:
+        obs.append({
+            "type": "info",
+            "category": "load",
+            "detail": "Historique insuffisant avant la periode : CTL sous-estime",
+            "implication": f"Telecharger les FIT depuis le {load['seed']['from']} "
+                           "pour un CTL fiable (vs download)",
+        })
+    if load.get("unscored"):
+        obs.append({
+            "type": "info",
+            "category": "load",
+            "detail": f"{load['unscored']} activite(s) sans TSS (ni FC ni allure exploitable)",
+            "implication": "Charge reelle sous-estimee d'autant",
+        })
+
+    race_days = None
+    if RACE.get("date"):
+        try:
+            race_day = dt.date.fromisoformat(str(RACE["date"]))
+            race_days = (race_day - dt.date.fromisoformat(cur["date"])).days
+        except ValueError:
+            pass
+
+    if race_days is not None and 0 <= race_days <= TAPER_DAYS:
+        lo, hi = RACE_TSB
+        obs.append({
+            "type": "info",
+            "category": "taper",
+            "detail": f"Course dans {race_days} j — TSB actuel {tsb:+.0f}, CTL {ctl:.0f}",
+            "implication": f"Affutage : viser un TSB de +{lo} a +{hi} le jour J sans "
+                           "laisser fondre le CTL (couper le volume, garder de l'intensite)",
+        })
+        if race_days <= 7 and tsb < 0:
+            obs.append({
+                "type": "weakness",
+                "category": "taper",
+                "detail": f"TSB encore negatif ({tsb:+.0f}) a {race_days} j de la course",
+                "implication": "Fraicheur insuffisante : reduire nettement la charge d'ici la course",
+            })
+    elif tsb < TSB_OVERLOAD:
+        obs.append({
+            "type": "weakness",
+            "category": "fatigue",
+            "detail": f"TSB tres negatif ({tsb:+.0f}) — fatigue aigue elevee (ATL {cur['atl']:.0f} vs CTL {ctl:.0f})",
+            "implication": "Risque de surmenage : prevoir des jours faciles / une semaine allegee",
+        })
+    elif tsb <= TSB_PRODUCTIVE:
+        obs.append({
+            "type": "info",
+            "category": "load",
+            "detail": f"TSB {tsb:+.0f} — zone de charge productive",
+            "implication": "Fatigue normale d'un bloc d'entrainement, a croiser avec FC repos / VFC",
+        })
+    elif tsb > 15:
+        obs.append({
+            "type": "info",
+            "category": "load",
+            "detail": f"TSB {tsb:+.0f} — tres frais",
+            "implication": "Bien pour une recuperation ou un test ; prolonge, le CTL baisse",
+        })
+
+    if ramp is not None:
+        if ramp > RAMP_HIGH:
+            obs.append({
+                "type": "weakness",
+                "category": "load",
+                "detail": f"CTL en hausse rapide (+{ramp:.1f} pts sur 7 j)",
+                "implication": f"Au-dela de ~{RAMP_HIGH} pts/semaine le risque de blessure augmente",
+            })
+        elif ramp > RAMP_FAST:
+            obs.append({
+                "type": "info",
+                "category": "load",
+                "detail": f"CTL en progression soutenue (+{ramp:.1f} pts sur 7 j)",
+                "implication": "Progression soutenable si la recuperation suit",
+            })
+        elif ramp < -5 and not (race_days is not None and 0 <= race_days <= TAPER_DAYS):
+            obs.append({
+                "type": "info",
+                "category": "load",
+                "detail": f"CTL en baisse ({ramp:+.1f} pts sur 7 j)",
+                "implication": "Perte de forme si ce n'est pas une semaine de recuperation choisie",
+            })
 
     return obs
