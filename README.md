@@ -37,6 +37,18 @@ cp config/athlete.example.toml config/athlete.toml   # your physiology + race go
 own endpoints).
 `config/athlete.toml` holds your HR max, HR zones, threshold pace, and goal race.
 
+### Tests
+
+```bash
+uv run pytest
+```
+
+The suite (`tests/`) covers `vdot`, `session`, `cycle` and `gpx_parser` on
+small synthetic FIT and GPX files generated on the fly (`tests/fitwriter.py` is
+a minimal FIT encoder), pinned to the example athlete profile — no personal
+data or Garmin account needed. It runs on every push and pull request
+(`.github/workflows/tests.yml`).
+
 ## CLI (`vs`)
 
 All analysis commands support `--json` for structured, AI-readable output.

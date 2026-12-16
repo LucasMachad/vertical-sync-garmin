@@ -92,6 +92,9 @@ truth). Interpretation and prose → the LLM and the markdown bodies.
 1. New **metric**: add extraction in `fit_parser.py:analyze_activity()`, it flows to JSON automatically
 2. New **assessment criterion**: add `obs.append(...)` in `analysis.py`
 3. New **CLI command**: add `@cli.command()` in `cli.py`
+4. **Tests**: `uv run pytest`. Build inputs with the synthetic builders in
+   `tests/synth.py` (FIT via the `tests/fitwriter.py` encoder, GPX as XML) —
+   never commit real activity files. CI runs the suite on every push/PR.
 
 ## Data Source
 
