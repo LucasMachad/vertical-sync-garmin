@@ -15,11 +15,11 @@ resolution-markers = [
 
 [[package]]
 name = "certifi"
-version = "2026.2.25"
+version = "2026.11.20"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/af/2d/7bf41579a8986e348fa033a31cdd0e4121114f6bce2457e8876010b092dd/certifi-2026.2.25.tar.gz", hash = "sha256:e887ab5cee78ea814d3472169153c2d12cd43b14bd03329a39a9c6e2e80bfba7", size = 155029, upload-time = "2026-02-25T02:54:17.342Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/51/33/4cd27639502f010084bcef7a2036391dd637439901341ce1a530f36f6e51/certifi-2026.11.20.tar.gz", hash = "sha256:af1cb240a8133f105aa52684a3a3258339d7f2fd0bd4e2812698ff5cf5588c4e", size = 128901, upload-time = "2026-11-20T23:37:49.522Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/9a/3c/c17fb3ca2d9c3acff52e30b309f538586f9f5b9c9cf454f3845fc9af4881/certifi-2026.2.25-py3-none-any.whl", hash = "sha256:027692e4402ad994f1c42e52a4997a9763c646b73e4096e4d5d6db8af1d6f0fa", size = 153684, upload-time = "2026-02-25T02:54:15.766Z" },
+    { url = "https://files.pythonhosted.org/packages/6d/39/5eec3296860b94ac20bb8ed807725b88f6adfab3f343df592afd975f5f86/certifi-2026.11.20-py3-none-any.whl", hash = "sha256:7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f", size = 127913, upload-time = "2026-11-20T23:37:48.117Z" },
 ]
 
 [[package]]
@@ -452,15 +452,16 @@ wheels = [
 
 [[package]]
 name = "renpho-api"
-version = "0.2.0"
+version = "0.5.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
+    { name = "certifi" },
     { name = "pycryptodome" },
     { name = "requests" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/81/02/7e57bc6183c6ac490d42195d46538e333ebbb346859153bb6297d232d3cc/renpho_api-0.2.0.tar.gz", hash = "sha256:de712c1833470f49ca0e5108ef974f8622852a1e9923f219a8917e2c59fa956b", size = 30127, upload-time = "2026-08-02T09:24:01.48Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/5a/b3/ac3e8edf81b00928a94bedbc6ceeb40b9953834f990c1a0d46f2630b129f/renpho_api-0.5.1.tar.gz", hash = "sha256:79fe879c5ef856c1700c752c85a70949bbdcf100e8751e064671758bfddedbe7", size = 60954, upload-time = "2026-12-01T10:20:53.729Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/ac/84/b29a7480936be532d2e591ce2f247496860b211c46851c4b47e23874e068/renpho_api-0.2.0-py3-none-any.whl", hash = "sha256:27d9bf2845eb86739ffff55e57e33c9b2c13a5d44412c13ab346c533709cf60a", size = 21955, upload-time = "2026-08-02T09:24:00.281Z" },
+    { url = "https://files.pythonhosted.org/packages/10/81/76e16d82e3d4ccda062cb4295001d7aa2f70834be37bf084ed0fa53fc4ee/renpho_api-0.5.1-py3-none-any.whl", hash = "sha256:ab55c98dd78c6f707a8e4b7351a61db351d9ec98c3a036ff31ee77243d701ce6", size = 37545, upload-time = "2026-12-01T10:20:52.515Z" },
 ]
 
 [[package]]
@@ -549,5 +550,5 @@ requires-dist = [
     { name = "markdown", specifier = ">=3.5" },
     { name = "pandas", specifier = ">=3.0.2" },
     { name = "python-dotenv", specifier = ">=1.2.2" },
-    { name = "renpho-api", specifier = ">=0.2.0" },
+    { name = "renpho-api", specifier = ">=0.5.1" },
 ]
